@@ -99,19 +99,25 @@ func (s *Store) List() []Link {
 
 // Put adds or replaces a link.
 func (s *Store) Put(name, url string) error {
-	return s.update(func(links map[string]string) { links[strings.ToLower(name)] = url })
+	return s.Change(map[string]string{name: url}, nil)
 }
 
 // Delete removes a link. Removing one that doesn't exist is not an error.
 func (s *Store) Delete(name string) error {
-	return s.update(func(links map[string]string) { delete(links, strings.ToLower(name)) })
+	return s.Change(nil, []string{name})
 }
 
-func (s *Store) update(change func(map[string]string)) error {
+// Change removes and then sets links, saving them all together or not at all.
+func (s *Store) Change(set map[string]string, remove []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	links := maps.Clone(s.links)
-	change(links)
+	for _, name := range remove {
+		delete(links, strings.ToLower(name))
+	}
+	for name, url := range set {
+		links[strings.ToLower(name)] = url
+	}
 	return s.save(links)
 }
 

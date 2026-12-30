@@ -2,28 +2,33 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"html/template"
 	"io"
+	"io/fs"
 	"log"
+	"mime"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 )
 
-//go:embed templates
-var templateFiles embed.FS
+//go:embed templates static
+var files embed.FS
 
 // Server answers searches and serves the web pages.
 type Server struct {
 	cfg    Config
 	store  *Store
 	pages  map[string]*template.Template
+	assets string // changes whenever a static file does
 	client *http.Client
 }
 
@@ -34,9 +39,10 @@ func NewServer(cfg Config, store *Store) *Server {
 		pages:  map[string]*template.Template{},
 		client: &http.Client{Timeout: 5 * time.Second},
 	}
-	for _, name := range []string{"index", "help", "list"} {
-		s.pages[name] = template.Must(template.ParseFS(templateFiles, "templates/base.html", "templates/"+name+".html"))
+	for _, name := range []string{"index", "help"} {
+		s.pages[name] = template.Must(template.ParseFS(files, "templates/base.html", "templates/"+name+".html"))
 	}
+	s.assets = hashAssets()
 	return s
 }
 
@@ -45,7 +51,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /{$}", s.search)
 	mux.HandleFunc("POST /{$}", s.search)
 	mux.HandleFunc("GET /help", func(w http.ResponseWriter, _ *http.Request) { s.render(w, "help") })
-	mux.HandleFunc("GET /list", func(w http.ResponseWriter, _ *http.Request) { s.render(w, "list") })
+	mux.HandleFunc("GET /list", func(w http.ResponseWriter, _ *http.Request) { s.render(w, "index") })
+	mux.HandleFunc("POST /api/links", s.changeLinks)
+	mux.Handle("GET /static/", cacheAssets(http.FileServerFS(files)))
 	mux.HandleFunc("GET /opensearch.xml", s.openSearch)
 	mux.HandleFunc("GET /suggest", s.suggest)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _ = writeText(w, "ok") })
@@ -54,13 +62,15 @@ func (s *Server) Handler() http.Handler {
 		h := w.Header()
 		// form-action is left out on purpose: browsers would apply it to the
 		// redirect that follows a search, and block it.
-		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 		mux.ServeHTTP(w, r)
 	})
 }
+
+const otherSiteMessage = "Links can't be changed from another website. If this is your golinks page, set BASEURL to the address you opened."
 
 func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 	query := strings.TrimSpace(r.FormValue("q"))
@@ -75,7 +85,7 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 	name, args := words[0], words[1:]
 	if c, ok := findCommand(name); ok {
 		if c.changes && s.fromOtherSite(r) {
-			http.Error(w, "Links can't be changed from another website.", http.StatusForbidden)
+			http.Error(w, otherSiteMessage, http.StatusForbidden)
 			return
 		}
 		if err := c.run(s, w, r, args); err != nil {
@@ -125,13 +135,97 @@ func (s *Server) fromOtherSite(r *http.Request) bool {
 	return !strings.EqualFold(u.Host, r.Host) && !strings.EqualFold(u.Host, base.Host)
 }
 
+// changeLinks saves several additions and removals as one change, and replies
+// with every link. Requiring JSON means a browser won't send this from another
+// site without asking first, which this server never allows.
+func (s *Server) changeLinks(w http.ResponseWriter, r *http.Request) {
+	if s.fromOtherSite(r) {
+		http.Error(w, otherSiteMessage, http.StatusForbidden)
+		return
+	}
+	if kind, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); kind != "application/json" {
+		http.Error(w, "Send JSON.", http.StatusUnsupportedMediaType)
+		return
+	}
+	var change struct {
+		Set    map[string]string `json:"set"`
+		Remove []string          `json:"remove"`
+		// Undo puts back links as they were, including imported ones that
+		// would not be accepted as new.
+		Restore bool `json:"restore"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&change); err != nil {
+		http.Error(w, "Send valid JSON.", http.StatusBadRequest)
+		return
+	}
+	for name, link := range change.Set {
+		err := validateLink(name, link)
+		if change.Restore && name != "" && link != "" {
+			err = nil
+		}
+		if err != nil {
+			http.Error(w, sentence(err.Error()), http.StatusBadRequest)
+			return
+		}
+	}
+	if err := s.store.Change(change.Set, change.Remove); err != nil {
+		log.Printf("saving links: %v", err)
+		http.Error(w, "Couldn't save the links. See the server's log.", http.StatusInternalServerError)
+		return
+	}
+	all := map[string]string{}
+	for _, l := range s.store.List() {
+		all[l.Name] = l.URL
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(all)
+}
+
+func sentence(s string) string {
+	return strings.ToUpper(s[:1]) + s[1:] + "."
+}
+
+func hashAssets() string {
+	h := sha256.New()
+	err := fs.WalkDir(files, "static", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		content, err := files.ReadFile(path)
+		h.Write(content)
+		return err
+	})
+	if err != nil {
+		panic(err) // the files are compiled in
+	}
+	return hex.EncodeToString(h.Sum(nil))[:12]
+}
+
+func cacheAssets(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		age := "max-age=86400"
+		if r.URL.Query().Has("v") {
+			age = "max-age=31536000, immutable"
+		}
+		w.Header().Set("Cache-Control", age)
+		next.ServeHTTP(w, r)
+	})
+}
+
 func (s *Server) render(w http.ResponseWriter, name string) {
 	var buf bytes.Buffer
 	err := s.pages[name].ExecuteTemplate(&buf, "base", map[string]any{
-		"Title":    s.cfg.Title,
-		"BaseURL":  s.cfg.BaseURL,
-		"Links":    s.store.List(),
-		"Commands": commands,
+		"Title":     s.cfg.Title,
+		"BaseURL":   s.cfg.BaseURL,
+		"SearchURL": s.cfg.SearchURL,
+		"Assets":    s.assets,
+		"Links":     s.store.List(),
+		"Blank":     Link{},
+		"Commands":  commands,
 	})
 	if err != nil {
 		log.Printf("rendering %s: %v", name, err)
@@ -139,6 +233,7 @@ func (s *Server) render(w http.ResponseWriter, name string) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
 	_, _ = buf.WriteTo(w)
 }
 

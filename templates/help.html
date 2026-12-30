@@ -1,11 +1,28 @@
+{{define "title"}}Help · Golinks{{end}}
+
 {{define "content"}}
-<h1>Help</h1>
-<p>Golinks sends you to your own links from the address bar. Set your browser's default search engine to <code>{{.BaseURL}}/?q=%s</code>, then type a link's name.</p>
-<ul>
-  <li><code>add jf http://jellyfin.lan</code> saves a link. Typing <code>jf</code> then opens it.</li>
-  <li><code>add ddg https://duckduckgo.com/?q=%s</code> saves a search. Typing <code>ddg free stuff</code> searches for "free stuff".</li>
-  <li><code>remove jf</code> removes a link.</li>
-  <li><code>list</code> shows <a href="/list">all links and commands</a>.</li>
-</ul>
-<p>Anything that isn't a link or a command goes to your normal search engine.</p>
+<main class="help">
+  <section>
+    <h1>Help</h1>
+    <p>Golinks opens your own links from the address bar. Type a link's name to go there. Anything that isn't a link or a command goes to your normal search engine.</p>
+  </section>
+  <section>
+    <h2>Set up your browser</h2>
+    <p>Add a search engine with this address, and make it the default:</p>
+    <code class="address">{{.BaseURL}}/?q=%s</code>
+  </section>
+  <section>
+    <h2>Examples</h2>
+    <dl>
+      <div><dt><code>add jf http://jellyfin.lan</code></dt><dd>Saves a link. Typing <code>jf</code> then opens it.</dd></div>
+      <div><dt><code>add ddg https://duckduckgo.com/?q=%s</code></dt><dd>Saves a search. Typing <code>ddg free stuff</code> then searches for “free stuff”.</dd></div>
+    </dl>
+  </section>
+  <section>
+    <h2>Commands</h2>
+    <dl>{{range .Commands}}
+      <div><dt><code>{{.Usage}}</code></dt><dd>{{.Desc}}</dd></div>{{end}}
+    </dl>
+  </section>
+</main>
 {{end}}

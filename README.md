@@ -10,7 +10,7 @@ It is a new implementation of [prologic/golinks](https://git.mills.io/prologic/g
 go run . -dbpath ./search.db
 ```
 
-Then set your browser's default search engine to `http://localhost:8000/?q=%s`.
+Open http://localhost:8000 to see and edit your links. Then set your browser's default search engine to `http://localhost:8000/?q=%s`.
 
 **There is no login.** Anyone who can reach the server can change its links, so keep it on a private network. Requests that browsers report as coming from other websites can't change links.
 
