@@ -1,7 +1,51 @@
-{{define "content"}}
-<h1>Golinks</h1>
-<form action="/" method="get">
-  <input type="text" name="q" autofocus aria-label="Command, link or search" placeholder="Enter a command, link or search">
-  <button type="submit">Go</button>
+{{define "head"}}<script defer src="/static/app.js?v={{.Assets}}"></script>{{end}}
+
+{{define "band"}}
+<form id="go" action="/" method="get">
+  <label for="q">Where to?</label>
+  <input id="q" name="q" type="text" autofocus autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Link, search or command">
+  <p id="hint" aria-live="polite">Works from your address bar too.</p>
 </form>
+{{end}}
+
+{{/* Not data-url: html/template would escape the %s in it. */}}
+{{define "row"}}
+<li data-name="{{.Name}}" data-link="{{.URL}}">
+  <span class="name"><a href="/?q={{.Name}}"><kbd>{{.Name}}</kbd></a></span>
+  <span class="url"><span class="host">{{.URL}}</span><span class="rest"></span></span>
+  <span class="icons">
+    <button type="button" class="edit" aria-label="Edit {{.Name}}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20l1-4L16.500 4.500a2.100 2.100 0 0 1 3 3L8 19z"/></svg></button>
+    <button type="button" class="delete" aria-label="Delete {{.Name}}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6.500 7l1 13h9l1-13"/></svg></button>
+  </span>
+</li>
+{{end}}
+
+{{define "content"}}
+<main>
+  <div class="top">
+    <h1 id="count">Links</h1>
+    <button type="button" id="add" class="main" hidden>Add link</button>
+  </div>
+  <form id="edit" novalidate hidden>
+    <h2 id="edit-title">Add a link</h2>
+    <div class="fields">
+      <label>Name <input id="name" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <label>URL <input id="url" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://"></label>
+    </div>
+    <p id="edit-hint"></p>
+    <p id="error" role="alert" hidden></p>
+    <div class="buttons">
+      <button type="submit" class="main">Save link</button>
+      <button type="button" id="cancel" class="plain">Cancel</button>
+    </div>
+  </form>
+  <ul id="links">{{range .Links}}{{template "row" .}}{{end}}</ul>
+  <template id="row">{{template "row" .Blank}}</template>
+  <p id="none" hidden></p>
+  <div id="toast" hidden>
+    <span id="message" role="status"></span>
+    <button type="button" id="undo">Undo</button>
+    <button type="button" id="dismiss" aria-label="Dismiss">×</button>
+  </div>
+</main>
 {{end}}

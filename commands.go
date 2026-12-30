@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode"
 )
 
 type command struct {
@@ -99,8 +100,14 @@ func findCommand(name string) (command, bool) {
 }
 
 func validateLink(name, link string) error {
+	if name == "" || strings.ContainsFunc(name, unicode.IsSpace) {
+		return errors.New("the name must not be empty or contain spaces")
+	}
 	if c, ok := findCommand(name); ok {
 		return fmt.Errorf("%q is a built-in command", c.Name)
+	}
+	if strings.ContainsFunc(link, unicode.IsSpace) {
+		return errors.New("the URL must not contain spaces")
 	}
 	if strings.HasPrefix(link, "/") {
 		return nil

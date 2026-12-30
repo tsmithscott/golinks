@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/binary"
+	"encoding/json"
 	"encoding/xml"
 	"hash/crc32"
 	"io"
@@ -159,17 +160,24 @@ func TestPages(t *testing.T) {
 		return w
 	}
 	for path, want := range map[string]string{
-		"/": "<form", "/list": "remove [name]", "/help": "http://go.lan/?q=%s", "/healthz": "ok",
+		"/": "<form", "/list": "wikipedia.org", "/help": "http://go.lan/?q=%s", "/healthz": "ok",
+		"/static/app.js": "use strict",
 	} {
 		if w := get(path); w.Code != 200 || !strings.Contains(w.Body.String(), want) {
 			t.Errorf("%s: got %d %q", path, w.Code, w.Body)
 		}
 	}
-	if strings.Contains(get("/list").Body.String(), "<script>") {
+	if strings.Contains(get("/list").Body.String(), "<script>alert") {
 		t.Error("/list does not escape links")
+	}
+	if !strings.Contains(get("/list").Body.String(), `data-link="https://en.wikipedia.org/?search=%s"`) {
+		t.Error("/list changes the URL that the editor reads")
 	}
 	if w := get("/missing"); w.Code != 404 {
 		t.Errorf("/missing: got %d", w.Code)
+	}
+	if w := get("/static/"); w.Code != 404 {
+		t.Errorf("/static/ lists files: got %d", w.Code)
 	}
 	var doc struct {
 		ShortName string
@@ -182,6 +190,57 @@ func TestPages(t *testing.T) {
 	}
 	if doc.ShortName != `Tom & "Co"` || len(doc.Url) != 2 || doc.Url[0].Template != "http://go.lan/?q={searchTerms}" {
 		t.Errorf("opensearch: got %+v", doc)
+	}
+}
+
+func TestChangeLinks(t *testing.T) {
+	s, h := newTestServer(t, Config{})
+	post := func(body string, headers ...string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "http://go.lan/api/links", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		for i := 0; i < len(headers); i += 2 {
+			r.Header.Set(headers[i], headers[i+1])
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+
+	// Renaming is one change, and names are saved in lowercase.
+	w := post(`{"set":{"Git":"https://github.com/%s"},"remove":["gh"]}`, "Origin", "http://go.lan")
+	var all map[string]string
+	if err := json.Unmarshal(w.Body.Bytes(), &all); err != nil || w.Code != 200 {
+		t.Fatalf("got %d %q", w.Code, w.Body)
+	}
+	if _, old := all["gh"]; old || all["git"] != "https://github.com/%s" || len(all) != len(defaultLinks) {
+		t.Errorf("after a rename: %v", all)
+	}
+
+	before := s.store.List()
+	for _, tt := range []struct {
+		body    string
+		headers []string
+		status  int
+	}{
+		{`{"set":{"ok":"http://ok.lan","bad":"example.com"}}`, nil, 400},
+		{`{"set":{"":"http://x.lan"}}`, nil, 400},
+		{`{"set":{"a b":"http://x.lan"}}`, nil, 400},
+		{`{"set":{"x":"http://x.lan/a b"}}`, nil, 400},
+		{`{"set":{"list":"http://x.lan"}}`, nil, 400},
+		{`{"set":{"":""},"restore":true}`, nil, 400},
+		{`nope`, nil, 400},
+		{`{"remove":["g"]}`, []string{"Content-Type", "text/plain"}, 415},
+		{`{"remove":["g"]}`, []string{"Origin", "http://evil.test"}, 403},
+	} {
+		if w := post(tt.body, tt.headers...); w.Code != tt.status {
+			t.Errorf("%s: got %d, want %d", tt.body, w.Code, tt.status)
+		}
+	}
+	if !reflect.DeepEqual(s.store.List(), before) {
+		t.Error("a refused change altered the links")
+	}
+	if w := post(`{"set":{"old":"example.com"},"restore":true}`); w.Code != 200 {
+		t.Errorf("restoring an imported link: got %d %q", w.Code, w.Body)
 	}
 }
 
