@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -36,6 +37,9 @@ func run() error {
 	}
 
 	store, err := OpenStore(cfg.DBPath)
+	if errors.Is(err, fs.ErrPermission) {
+		return fmt.Errorf("%w (golinks runs as user %d, which must own %s and the files in it)", err, os.Getuid(), cfg.DBPath)
+	}
 	if err != nil {
 		return err
 	}
