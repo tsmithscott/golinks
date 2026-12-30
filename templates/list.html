@@ -1,0 +1,14 @@
+{{define "content"}}
+<h1>Links</h1>
+<table>
+  <tr><th>Name</th><th>URL</th></tr>
+  {{range .Links}}<tr><td><code>{{.Name}}</code></td><td>{{.URL}}</td></tr>
+  {{end}}
+</table>
+<h2>Commands</h2>
+<table>
+  <tr><th>Command</th><th>What it does</th></tr>
+  {{range .Commands}}<tr><td><code>{{.Usage}}</code></td><td>{{.Desc}}</td></tr>
+  {{end}}
+</table>
+{{end}}
