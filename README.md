@@ -6,11 +6,28 @@ It is a new implementation of [prologic/golinks](https://git.mills.io/prologic/g
 
 ## Run it
 
-```bash
-go run . -dbpath ./search.db
+```yaml
+services:
+  golinks:
+    image: ghcr.io/tsmithscott/golinks:latest
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      BASEURL: http://golinks.lan:8000 # the address you open in your browser
+    volumes:
+      - golinks:/search.db
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  golinks:
 ```
 
-Open http://localhost:8000 to see and edit your links. Then set your browser's default search engine to `http://localhost:8000/?q=%s`.
+While the package is private, sign in first with `docker login ghcr.io`, using a GitHub personal access token (classic) that has the `read:packages` scope.
+
+Open golinks to see and edit your links. Then set your browser's default search engine to `http://golinks.lan:8000/?q=%s`.
 
 **There is no login.** Anyone who can reach the server can change its links, so keep it on a private network. Requests that browsers report as coming from other websites can't change links.
 
@@ -33,7 +50,7 @@ Set these as flags, environment variables or lines in a config file (`bind 127.0
 |---|---|---|
 | `bind` | `BIND` | `0.0.0.0:8000` |
 | `baseURL` | `BASEURL` | `http://localhost:8000` |
-| `dbpath` | `DBPATH` | `search.db` |
+| `dbpath` | `DBPATH` | `search.db`, or `/search.db` in the image |
 | `title` | `TITLE` | `Search` |
 | `searchURL` | `SEARCHURL` | Google search |
 | `suggestURL` | `SUGGESTURL` | Google suggestions |
@@ -43,8 +60,15 @@ Set these as flags, environment variables or lines in a config file (`bind 127.0
 
 ## Move from the original image
 
-1. Stop the original container and back up its data directory.
-2. Point `DBPATH` at that directory.
+1. Stop the original container and copy its data directory, so that the original stays untouched:
+
+   ```bash
+   sudo cp -r /path/to/old/data ./golinks-data
+   sudo chown -R 65532:65532 ./golinks-data
+   ```
+
+   The `chown` is needed because the original ran as root and this image does not.
+2. Mount the copy by using `./golinks-data:/search.db` as the volume.
 
 On first start, golinks imports the links and saves them to `links.json` in the same directory. It leaves the original's files alone, so you can go back, but links added after the move won't be in the original.
 
@@ -57,9 +81,18 @@ On first start, golinks imports the links and saves them to `links.json` in the 
 - `add` rejects incomplete URLs and the names of built-in commands.
 - `/debug/stats` and `/debug/metrics` are gone.
 
+## Updates
+
+Dependabot checks weekly for new versions of the Go modules, base images and GitHub Actions, and opens pull requests. Merging one to `main` runs the tests and publishes a new image as `latest`. Your server gets it when you pull:
+
+```bash
+docker compose pull && docker compose up -d
+```
+
 ## Development
 
 ```bash
+go run . -dbpath ./search.db
 go test ./...
 ```
 
