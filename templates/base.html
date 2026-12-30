@@ -1,0 +1,22 @@
+{{define "base"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Golinks</title>
+  <link rel="search" type="application/opensearchdescription+xml" href="/opensearch.xml" title="{{.Title}}">
+  <style>
+    :root { color-scheme: light dark; }
+    body { font: 1rem/1.5 system-ui, sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; }
+    nav a { margin-right: 1rem; }
+    input { font: inherit; width: 100%; max-width: 30rem; padding: .4rem; }
+    button { font: inherit; padding: .4rem 1rem; }
+    th, td { text-align: left; vertical-align: top; padding: .3rem 1.5rem .3rem 0; overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <nav><a href="/">Golinks</a><a href="/list">List</a><a href="/help">Help</a></nav>
+  {{template "content" .}}
+</body>
+</html>
+{{end}}

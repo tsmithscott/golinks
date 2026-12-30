@@ -1,0 +1,11 @@
+{{define "content"}}
+<h1>Help</h1>
+<p>Golinks sends you to your own links from the address bar. Set your browser's default search engine to <code>{{.BaseURL}}/?q=%s</code>, then type a link's name.</p>
+<ul>
+  <li><code>add jf http://jellyfin.lan</code> saves a link. Typing <code>jf</code> then opens it.</li>
+  <li><code>add ddg https://duckduckgo.com/?q=%s</code> saves a search. Typing <code>ddg free stuff</code> searches for "free stuff".</li>
+  <li><code>remove jf</code> removes a link.</li>
+  <li><code>list</code> shows <a href="/list">all links and commands</a>.</li>
+</ul>
+<p>Anything that isn't a link or a command goes to your normal search engine.</p>
+{{end}}
