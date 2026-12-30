@@ -9,7 +9,7 @@ It is a new implementation of [prologic/golinks](https://git.mills.io/prologic/g
 ```yaml
 services:
   golinks:
-    image: ghcr.io/tsmithscott/golinks:latest
+    image: tsmithscott/golinks:latest
     restart: unless-stopped
     ports:
       - "8000:8000"
@@ -24,8 +24,6 @@ services:
 volumes:
   golinks:
 ```
-
-While the package is private, sign in first with `docker login ghcr.io`, using a GitHub personal access token (classic) that has the `read:packages` scope.
 
 Open golinks to see and edit your links. Then set your browser's default search engine to `http://golinks.lan:8000/?q=%s`.
 
@@ -83,7 +81,7 @@ On first start, golinks imports the links and saves them to `links.json` in the 
 
 ## Updates
 
-Dependabot checks weekly for new versions of the Go modules, base images and GitHub Actions, and opens pull requests. Merging one to `main` runs the tests and publishes a new image as `latest`. Your server gets it when you pull:
+Dependabot checks weekly for new versions of the Go modules, base images and GitHub Actions, and opens pull requests. Merging one to `main` runs the tests and publishes a new image to [Docker Hub](https://hub.docker.com/r/tsmithscott/golinks) as `latest`. Your server gets it when you pull:
 
 ```bash
 docker compose pull && docker compose up -d
@@ -97,3 +95,7 @@ go test ./...
 ```
 
 There are no dependencies outside the Go standard library.
+
+## Licence
+
+[MIT](LICENSE). [NOTICE](NOTICE) has the licences of the original golinks, the bundled fonts and the Go standard library.
