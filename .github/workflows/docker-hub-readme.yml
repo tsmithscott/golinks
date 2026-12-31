@@ -1,0 +1,46 @@
+name: Docker Hub README
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - README.md
+      - .github/workflows/docker-hub-readme.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: docker-hub-readme
+
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: tsmithscott/golinks # on Docker Hub
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+      SUMMARY: Smart bookmarks for your browser's address bar. Self-hosted, with a web page to edit links. # at most 100 bytes
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Docker Hub accepts up to 25,000 bytes.
+      - run: test "$(wc -c < README.md)" -le 25000
+      - name: Copy the README to Docker Hub
+        run: |
+          token=$(jq -n '{identifier: "tsmithscott", secret: env.DOCKERHUB_TOKEN}' |
+            curl --fail-with-body --silent --show-error --json @- https://hub.docker.com/v2/auth/token |
+            jq -er .access_token)
+          echo "::add-mask::$token"
+          status=$(jq -n --rawfile readme README.md '{description: env.SUMMARY, full_description: $readme}' |
+            curl --silent --show-error --json @- -X PATCH -H "Authorization: Bearer $token" \
+              -o response.json -w '%{http_code}' "https://hub.docker.com/v2/repositories/$IMAGE/")
+          if [ "$status" = 403 ]; then
+            echo "::error::DOCKERHUB_TOKEN can't edit the repository. Give it the Read, Write, Delete permission on Docker Hub."
+          fi
+          if [ "$status" != 200 ]; then
+            echo "Docker Hub replied $status"
+            cat response.json
+            exit 1
+          fi
