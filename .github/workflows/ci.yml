@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch: # the merge job starts this to publish
 
 permissions:
   contents: read
@@ -46,7 +47,7 @@ jobs:
         run: docker logs golinks
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        if: github.event_name == 'push'
+        if: github.ref == 'refs/heads/main'
         with:
           username: tsmithscott
           password: ${{ secrets.DOCKERHUB_TOKEN }}
@@ -55,7 +56,31 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           build-args: VERSION=${{ github.sha }}
-          push: ${{ github.event_name == 'push' }}
+          push: ${{ github.ref == 'refs/heads/main' }}
           tags: |
             ${{ env.IMAGE }}:latest
             ${{ env.IMAGE }}:sha-${{ github.sha }}
+
+  # Merges Dependabot's updates once the jobs above pass. Updates to the
+  # workflows themselves are left out: GITHUB_TOKEN isn't allowed to merge them.
+  merge:
+    needs: [test, image]
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.actor == 'dependabot[bot]' &&
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      !startsWith(github.head_ref, 'dependabot/github_actions/')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - run: gh pr merge "$PR" --squash --match-head-commit "$HEAD_SHA"
+      # GitHub doesn't start workflows for pushes made with GITHUB_TOKEN.
+      - run: gh workflow run ci.yml --ref main
