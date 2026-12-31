@@ -83,7 +83,9 @@ On first start, golinks imports the links and saves them to `links.json` in the 
 
 ## Updates
 
-Dependabot checks weekly for new versions of the Go modules, base images and GitHub Actions, and opens pull requests. Merging one to `main` runs the tests and publishes a new image to [Docker Hub](https://hub.docker.com/r/tsmithscott/golinks) as `latest`. Your server gets it when you pull:
+Dependabot checks weekly for new versions of the base images and Go modules. When the tests pass, its pull request merges itself and a new image is published to [Docker Hub](https://hub.docker.com/r/tsmithscott/golinks) as `latest`. Updates to the GitHub Actions come monthly and need merging by hand, because GitHub doesn't let a workflow change workflows. They don't affect the image, but don't leave one open: after 90 days without anyone touching its pull requests, Dependabot pauses all updates.
+
+If your container manager can update containers on a schedule, turn that on for golinks. Otherwise, your server gets the new image when you pull:
 
 ```bash
 docker compose pull && docker compose up -d
