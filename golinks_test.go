@@ -149,6 +149,61 @@ func TestOtherSitesCannotChangeLinks(t *testing.T) {
 	}
 }
 
+func TestAddressFromRequest(t *testing.T) {
+	for _, tt := range []struct {
+		name, baseURL, host string
+		headers             []string
+		want                string
+	}{
+		{"direct", "", "server.lan:9999", nil, "http://server.lan:9999"},
+		{"HTTPS proxy", "", "go.lan", []string{"X-Forwarded-Proto", "https"}, "https://go.lan"},
+		{"proxy that changes the host", "", "golinks:8000", []string{"X-Forwarded-Proto", "https, http", "X-Forwarded-Host", "go.lan, inner"}, "https://go.lan"},
+		{"bad forwarded host", "", "go.lan", []string{"X-Forwarded-Host", "evil.test/path"}, "http://go.lan"},
+		{"BASEURL wins", "https://set.lan", "go.lan", []string{"X-Forwarded-Host", "other.lan"}, "https://set.lan"},
+	} {
+		s, _ := newTestServer(t, Config{})
+		s.cfg.BaseURL = tt.baseURL
+		send := func(path string, extra ...string) *httptest.ResponseRecorder {
+			r := httptest.NewRequest("GET", path, nil)
+			r.Host = tt.host
+			headers := append(append([]string{}, tt.headers...), extra...)
+			for i := 0; i < len(headers); i += 2 {
+				r.Header.Set(headers[i], headers[i+1])
+			}
+			w := httptest.NewRecorder()
+			s.Handler().ServeHTTP(w, r)
+			return w
+		}
+		for path, want := range map[string]string{
+			"/help":           ">" + tt.want + "/?q=%s<",
+			"/opensearch.xml": `"` + tt.want + `/?q={searchTerms}"`,
+		} {
+			if body := send(path).Body.String(); !strings.Contains(body, want) {
+				t.Errorf("%s: %s lacks %q: %s", tt.name, path, want, body)
+			}
+		}
+		if w := send("/?q=add+x+http://x.lan", "Origin", tt.want); w.Code != 200 {
+			t.Errorf("%s: own page can't change links: got %d", tt.name, w.Code)
+		}
+		if w := send("/?q=add+y+http://y.lan", "Origin", "http://evil.test"); w.Code != 403 {
+			t.Errorf("%s: another site changed links: got %d", tt.name, w.Code)
+		}
+	}
+}
+
+func TestInvalidHost(t *testing.T) {
+	s, _ := newTestServer(t, Config{})
+	s.cfg.BaseURL = ""
+	r := httptest.NewRequest("GET", "/?q=add+x+http://x.lan", nil)
+	r.Host = "go.lan:port"
+	r.Header.Set("Origin", "http://evil.test")
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, r)
+	if w.Code != 403 {
+		t.Errorf("got %d", w.Code)
+	}
+}
+
 func TestPages(t *testing.T) {
 	s, h := newTestServer(t, Config{Title: `Tom & "Co"`})
 	if err := s.store.Put("xss", "<script>alert(1)</script>"); err != nil {
@@ -402,6 +457,9 @@ func TestLoadConfig(t *testing.T) {
 	}
 
 	noEnv := func(string) string { return "" }
+	if cfg, err := LoadConfig(nil, noEnv, io.Discard); err != nil || cfg.Bind != "0.0.0.0:8000" || cfg.BaseURL != "" {
+		t.Errorf("without settings: got %+v, %v", cfg, err)
+	}
 	if _, err := LoadConfig([]string{"-baseURL", "go.lan"}, noEnv, io.Discard); err == nil {
 		t.Error("accepted a baseURL without http://")
 	}
