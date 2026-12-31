@@ -50,8 +50,8 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.search)
 	mux.HandleFunc("POST /{$}", s.search)
-	mux.HandleFunc("GET /help", func(w http.ResponseWriter, _ *http.Request) { s.render(w, "help") })
-	mux.HandleFunc("GET /list", func(w http.ResponseWriter, _ *http.Request) { s.render(w, "index") })
+	mux.HandleFunc("GET /help", func(w http.ResponseWriter, r *http.Request) { s.render(w, r, "help") })
+	mux.HandleFunc("GET /list", func(w http.ResponseWriter, r *http.Request) { s.render(w, r, "index") })
 	mux.HandleFunc("POST /api/links", s.changeLinks)
 	mux.Handle("GET /static/", cacheAssets(http.FileServerFS(files)))
 	mux.HandleFunc("GET /opensearch.xml", s.openSearch)
@@ -76,7 +76,7 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 	query := strings.TrimSpace(r.FormValue("q"))
 	words := strings.Fields(query)
 	if len(words) == 0 {
-		s.render(w, "index")
+		s.render(w, r, "index")
 		return
 	}
 	// Links can change, so browsers must not remember where one went.
@@ -109,6 +109,31 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, expand(s.cfg.SearchURL, query), http.StatusFound)
 }
 
+// baseURL returns the address the browser used, without a trailing slash. Unless
+// BASEURL sets it, it comes from the request and the headers that reverse
+// proxies add. Another website can't make a browser send those headers.
+func (s *Server) baseURL(r *http.Request) string {
+	if s.cfg.BaseURL != "" {
+		return s.cfg.BaseURL
+	}
+	scheme := "http"
+	if r.TLS != nil || strings.EqualFold(firstValue(r, "X-Forwarded-Proto"), "https") {
+		scheme = "https"
+	}
+	if forwarded := firstValue(r, "X-Forwarded-Host"); forwarded != "" {
+		if u, err := url.Parse(scheme + "://" + forwarded); err == nil && u.Host == forwarded {
+			return scheme + "://" + forwarded
+		}
+	}
+	return scheme + "://" + r.Host
+}
+
+// firstValue returns the part of a header set by the proxy nearest the browser.
+func firstValue(r *http.Request, header string) string {
+	value, _, _ := strings.Cut(r.Header.Get(header), ",")
+	return strings.TrimSpace(value)
+}
+
 // fromOtherSite reports whether another website caused this request. Commands
 // arrive as plain GET requests from the address bar and there is no login, so
 // without this any page could change links just by loading an image.
@@ -131,8 +156,11 @@ func (s *Server) fromOtherSite(r *http.Request) bool {
 	if err != nil || u.Host == "" {
 		return true
 	}
-	base, _ := url.Parse(s.cfg.BaseURL)
-	return !strings.EqualFold(u.Host, r.Host) && !strings.EqualFold(u.Host, base.Host)
+	if strings.EqualFold(u.Host, r.Host) {
+		return false
+	}
+	base, err := url.Parse(s.baseURL(r))
+	return err != nil || !strings.EqualFold(u.Host, base.Host)
 }
 
 // changeLinks saves several additions and removals as one change, and replies
@@ -216,11 +244,11 @@ func cacheAssets(next http.Handler) http.Handler {
 	})
 }
 
-func (s *Server) render(w http.ResponseWriter, name string) {
+func (s *Server) render(w http.ResponseWriter, r *http.Request, name string) {
 	var buf bytes.Buffer
 	err := s.pages[name].ExecuteTemplate(&buf, "base", map[string]any{
 		"Title":     s.cfg.Title,
-		"BaseURL":   s.cfg.BaseURL,
+		"BaseURL":   s.baseURL(r),
 		"SearchURL": s.cfg.SearchURL,
 		"Assets":    s.assets,
 		"Links":     s.store.List(),
@@ -237,10 +265,11 @@ func (s *Server) render(w http.ResponseWriter, name string) {
 	_, _ = buf.WriteTo(w)
 }
 
-func (s *Server) openSearch(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) openSearch(w http.ResponseWriter, r *http.Request) {
 	var title, base bytes.Buffer
 	_ = xml.EscapeText(&title, []byte(s.cfg.Title))
-	_ = xml.EscapeText(&base, []byte(s.cfg.BaseURL))
+	_ = xml.EscapeText(&base, []byte(s.baseURL(r)))
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/opensearchdescription+xml; charset=utf-8")
 	fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?>
 <OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">

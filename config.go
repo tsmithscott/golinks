@@ -32,9 +32,9 @@ func LoadConfig(args []string, getenv func(string) string, output io.Writer) (Co
 	fs := flag.NewFlagSet("golinks", flag.ContinueOnError)
 	fs.SetOutput(output)
 	fs.StringVar(&cfg.Bind, "bind", "0.0.0.0:8000", "address and port to listen on")
-	fs.StringVar(&cfg.BaseURL, "baseURL", "http://localhost:8000", "URL browsers use to reach this server")
+	fs.StringVar(&cfg.BaseURL, "baseURL", "", "URL browsers use to reach this server (default: the address each request came to)")
 	fs.StringVar(&cfg.DBPath, "dbpath", "search.db", "directory to store links in")
-	fs.StringVar(&cfg.Title, "title", "Search", "search engine name shown by browsers")
+	fs.StringVar(&cfg.Title, "title", "Golinks", "search engine name shown by browsers")
 	fs.StringVar(&cfg.SearchURL, "searchURL", "https://www.google.com/search?q=%s&btnK", "where unmatched searches go")
 	fs.StringVar(&cfg.SuggestURL, "suggestURL", "https://suggestqueries.google.com/complete/search?client=firefox&q=%s", "source of search suggestions")
 	fs.StringVar(&file, "config", getenv("CONFIG"), "optional config file")
@@ -73,6 +73,9 @@ func LoadConfig(args []string, getenv func(string) string, output io.Writer) (Co
 		return cfg, fmt.Errorf("%s: unknown setting %q (names are case sensitive)", file, name)
 	}
 
+	if cfg.BaseURL == "" {
+		return cfg, nil
+	}
 	base, err := url.Parse(cfg.BaseURL)
 	if err != nil || base.Host == "" || (base.Scheme != "http" && base.Scheme != "https") {
 		return cfg, errors.New("baseURL must be a full address starting with http:// or https://")

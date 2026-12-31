@@ -12,9 +12,7 @@ services:
     image: tsmithscott/golinks:latest
     restart: unless-stopped
     ports:
-      - "8000:8000"
-    environment:
-      BASEURL: http://golinks.lan:8000 # the address you open in your browser
+      - "8000:8000" # change the first number to use another port
     volumes:
       - golinks:/search.db
     read_only: true
@@ -25,7 +23,7 @@ volumes:
   golinks:
 ```
 
-Open golinks to see and edit your links. Then set your browser's default search engine to `http://golinks.lan:8000/?q=%s`.
+No settings are required. Open golinks to see and edit your links. Then set your browser's default search engine to `http://golinks.lan:8000/?q=%s`.
 
 **There is no login.** Anyone who can reach the server can change its links, so keep it on a private network. Requests that browsers report as coming from other websites can't change links.
 
@@ -47,12 +45,16 @@ Set these as flags, environment variables or lines in a config file (`bind 127.0
 | Flag and file | Environment | Default |
 |---|---|---|
 | `bind` | `BIND` | `0.0.0.0:8000` |
-| `baseURL` | `BASEURL` | `http://localhost:8000` |
+| `baseURL` | `BASEURL` | the address you open, including through a reverse proxy |
 | `dbpath` | `DBPATH` | `search.db`, or `/search.db` in the image |
-| `title` | `TITLE` | `Search` |
+| `title` | `TITLE` | `Golinks` |
 | `searchURL` | `SEARCHURL` | Google search |
 | `suggestURL` | `SUGGESTURL` | Google suggestions |
 | `config` | `CONFIG` | none |
+
+In Docker, leave `BIND` alone and choose the port with `ports`. The container always listens on 8000.
+
+Set `BASEURL` only if the help page shows the wrong address, which happens when a reverse proxy doesn't send `X-Forwarded-Proto` or changes the host name without sending `X-Forwarded-Host`.
 
 `GET /healthz` returns `ok` for health checks.
 
